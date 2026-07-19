@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "changed", "evidence"],
+  "properties": {
+    "summary": { "type": "string" },
+    "changed": { "type": "boolean" },
+    "evidence": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "template", "purpose", "inputs", "outputs", "allowed_paths", "tools", "evaluation_commands", "stop_conditions", "risk", "ttl"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{2,63}$" },
+    "template": { "enum": ["planner", "builder", "repair", "reviewer"] },
+    "purpose": { "type": "string", "minLength": 10, "maxLength": 500 },
+    "inputs": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "outputs": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "allowed_paths": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allow", "deny"],
+      "properties": {
+        "allow": { "type": "array", "items": { "type": "string" } },
+        "deny": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "evaluation_commands": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 } },
+    "stop_conditions": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "risk": { "enum": ["low", "medium", "high"] },
+    "ttl": { "enum": ["single_task", "session", "persistent"] }
+  }
+}

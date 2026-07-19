@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible WBZ defect
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Do not report vulnerabilities or secrets here. Follow SECURITY.md instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Observed behavior
+      description: What happened, and which state was recorded?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Include bounded steps and sanitized audit evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true

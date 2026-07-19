@@ -1,0 +1,50 @@
+version: 1
+database: .wbz/state.db
+worktree_root: .wbz-worktrees
+
+runtime:
+  max_parallel_tasks: 1
+  max_attempts: 3
+  max_agent_specs_per_day: 1
+  agent_factory_enabled: true
+  idle_self_improvement: false
+  capacity_retry_seconds: 900
+
+policy:
+  auto_complete_risk:
+    - low
+  review_risk:
+    - medium
+  human_required_risk:
+    - high
+  max_changed_files_low: 5
+  max_changed_lines_low: 300
+  allowed_paths:
+    - "**"
+  forbidden_paths:
+    - .git
+    - .github/workflows
+    - .env
+    - CONSTITUTION.md
+    - src/wbz/policy.py
+
+models:
+  builder: claude
+  reviewer: codex
+  planner: codex
+  timeout_seconds: 900
+  claude_max_turns: 12
+
+checks:
+  - name: test
+    command:
+      - python
+      - -m
+      - pytest
+  - name: compile
+    command:
+      - python
+      - -m
+      - compileall
+      - -q
+      - src

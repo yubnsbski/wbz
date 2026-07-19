@@ -1,0 +1,7 @@
+{
+  "decision": "pass",
+  "critical_issues": [],
+  "evidence": ["diff is bounded", "checks passed"],
+  "required_actions": [],
+  "residual_risks": []
+}

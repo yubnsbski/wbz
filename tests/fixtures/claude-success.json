@@ -1,0 +1,8 @@
+{
+  "type": "result",
+  "structured_output": {
+    "summary": "bounded repair completed",
+    "changed": true,
+    "evidence": ["target check passed"]
+  }
+}

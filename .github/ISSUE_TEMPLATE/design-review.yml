@@ -1,0 +1,28 @@
+name: Design review
+description: Challenge an architecture, governance, or policy decision
+title: "review: "
+labels: ["design-review"]
+body:
+  - type: textarea
+    id: decision
+    attributes:
+      label: Decision under review
+      description: Link the file, schema, state transition, or policy boundary.
+    validations:
+      required: true
+  - type: textarea
+    id: concern
+    attributes:
+      label: Concern or counterexample
+      description: Describe how the current design could fail.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence or experiment
+      description: Provide a reproducible test when possible.
+  - type: textarea
+    id: alternative
+    attributes:
+      label: Simpler or safer alternative

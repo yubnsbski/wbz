@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/yubnsbski/wbz/schemas/review-v0.1.json",
+  "title": "WBZ Review v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "critical_issues", "evidence", "required_actions", "residual_risks"],
+  "properties": {
+    "decision": { "enum": ["pass", "revise", "block"] },
+    "critical_issues": { "type": "array", "items": { "type": "string" } },
+    "evidence": { "type": "array", "items": { "type": "string" } },
+    "required_actions": { "type": "array", "items": { "type": "string" } },
+    "residual_risks": { "type": "array", "items": { "type": "string" } }
+  }
+}
