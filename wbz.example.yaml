@@ -35,6 +35,14 @@ models:
   timeout_seconds: 900
   claude_max_turns: 12
 
+collaboration:
+  # Enable only after allowlisting the public repository that may send invitations.
+  auto_invite_enabled: false
+  allowed_repositories: []
+  permission: pull
+  max_invites_per_day: 3
+  require_public_repository: true
+
 checks:
   - name: test
     command:

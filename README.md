@@ -101,8 +101,9 @@ top-level goal and `wbz release` to return a quarantined task to the bounded que
 - Builder and reviewer receive separate contexts.
 - Empty-time self-improvement is forbidden.
 - Retries and agent-spec creation are bounded by policy.
+- Collaborator invitations require explicit opt-in evidence and are fixed to `pull` access.
 - The dashboard binds only to loopback.
-- GitHub mutations are outside the v0.1 runtime.
+- Code publication mutations remain outside the v0.1 runtime.
 
 Treat the worktree sandbox as one defense layer, not a security boundary for hostile
 code. Review repository checks before running WBZ against untrusted projects.
@@ -122,8 +123,48 @@ wbz stop       stop the control plane
 wbz rollback   discard an isolated task worktree
 wbz release    release a quarantined task after human review
 wbz goal       change a top-level goal statement
+wbz collaborator invite  invite an opted-in contributor with pull-only access
+wbz collaborator list    inspect collaborator invitation evidence and outcomes
 wbz demo       run an offline deterministic vertical slice
 ```
+
+## Consent-gated collaborators
+
+WBZ can automatically send a GitHub collaborator invitation after another intake
+process has confirmed an explicit opt-in. The automation is deliberately narrow:
+
+- the public repository must be allowlisted;
+- an opaque consent evidence reference is mandatory;
+- GitHub permission is always sent explicitly as `pull`;
+- write, maintain, and admin access cannot be configured;
+- invitations are rate-limited, idempotent, and audited.
+
+Enable it for a specific public repository in `wbz.yaml`:
+
+```yaml
+collaboration:
+  auto_invite_enabled: true
+  allowed_repositories:
+    - yubnsbski/wbz
+  permission: pull
+  max_invites_per_day: 3
+  require_public_repository: true
+```
+
+Then an inbox monitor or another bounded automation may run:
+
+```powershell
+wbz collaborator invite `
+  --repository yubnsbski/wbz `
+  --username octocat `
+  --consent-evidence "gmail-message:opaque-id"
+```
+
+Store only a `gmail-message:` reference or public GitHub issue/discussion URL as
+evidence; do not copy private email content into the WBZ audit log. Failed or interrupted
+invitations are never retried automatically. GitHub documents the collaborator endpoint and its
+permission levels in the
+[REST API documentation](https://docs.github.com/en/rest/collaborators/collaborators).
 
 Published schemas live under [`schemas/`](schemas/). Unknown AgentSpec and review
 fields are rejected.

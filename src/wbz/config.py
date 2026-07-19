@@ -41,6 +41,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "timeout_seconds": 900,
         "claude_max_turns": 12,
     },
+    "collaboration": {
+        "auto_invite_enabled": False,
+        "allowed_repositories": [],
+        "permission": "pull",
+        "max_invites_per_day": 3,
+        "require_public_repository": True,
+    },
     "checks": [],
 }
 
@@ -78,6 +85,21 @@ def validate_config(config: dict[str, Any]) -> None:
     for check in config.get("checks", []):
         if not check.get("name") or not isinstance(check.get("command"), list):
             raise ValueError("each check requires a name and command list")
+
+    collaboration = config["collaboration"]
+    if collaboration["permission"] != "pull":
+        raise ValueError("automatic collaborator invitations must use pull permission")
+    repositories = collaboration["allowed_repositories"]
+    if not isinstance(repositories, list) or not all(
+        isinstance(item, str) and item.count("/") == 1 for item in repositories
+    ):
+        raise ValueError("collaboration.allowed_repositories must contain owner/name strings")
+    if collaboration["auto_invite_enabled"] and not repositories:
+        raise ValueError("automatic collaborator invitations require an allowlisted repository")
+    if int(collaboration["max_invites_per_day"]) < 1:
+        raise ValueError("collaboration.max_invites_per_day must be at least 1")
+    if collaboration["require_public_repository"] is not True:
+        raise ValueError("automatic collaborator invitations are limited to public repositories")
 
 
 def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:

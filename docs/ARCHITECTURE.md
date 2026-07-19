@@ -51,6 +51,8 @@ verified Capability records persist.
 - Tests and policy outrank model confidence.
 - Builder and reviewer have separate prompts and runs.
 - A generated spec cannot replace built-ins or weaken required stop conditions.
-- External GitHub mutations are outside the v0.1 runtime.
+- GitHub code publication mutations are outside the v0.1 runtime. A narrow collaborator
+  invitation adapter may act only on explicit opt-in evidence, only for allowlisted public
+  repositories, and only with the `pull` role. Write-role promotion remains human-owned.
 
 See [THREAT_MODEL.md](THREAT_MODEL.md) for abuse cases and residual risk.

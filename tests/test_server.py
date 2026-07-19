@@ -13,6 +13,13 @@ from wbz.worktree import WorktreeManager
 
 def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
     database = Database(tmp_path / "state.db")
+    database.record_collaborator_invitation(
+        "yubnsbski/wbz",
+        "octocat",
+        "pull",
+        "gmail-message:example1",
+        "invited",
+    )
     orchestrator = Orchestrator(
         DEFAULT_CONFIG, database, WorktreeManager(tmp_path / "worktrees"), adapters={}
     )
@@ -46,7 +53,14 @@ def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
         with urlopen(base + "/static/app.js", timeout=5) as response:
             script = response.read().decode()
         assert "failure_patterns" in script
+        assert "collaborator_invitations" in script
+        assert "Consent and delivery evidence" in script
         assert "/api/v1/control" in script
+
+        with urlopen(base + "/api/v1/status", timeout=5) as response:
+            status = json.loads(response.read())
+        assert status["collaborator_invitations"][0]["username"] == "octocat"
+        assert status["collaborator_invitations"][0]["permission"] == "pull"
     finally:
         server.shutdown()
         server.server_close()
