@@ -42,3 +42,27 @@ def test_policy_routes_normal_change_low_and_forbidden_change_high(tmp_path: Pat
     assert high.risk == RiskLevel.HIGH
     assert "CONSTITUTION.md" in high.forbidden_matches
     assert route_for_risk(high.risk, policy) == "human"
+
+
+def test_policy_preserves_spaces_in_untracked_paths(tmp_path: Path) -> None:
+    repo = repository(tmp_path)
+    (repo / "review notes.txt").write_text("evidence\n", encoding="utf-8")
+
+    decision = inspect_changes(repo, DEFAULT_CONFIG["policy"])
+
+    assert decision.changed_files == ["review notes.txt"]
+    assert decision.changed_lines == 1
+
+
+def test_policy_checks_both_sides_of_a_rename(tmp_path: Path) -> None:
+    repo = repository(tmp_path)
+    (repo / "CONSTITUTION.md").write_text("protected\n", encoding="utf-8")
+    git(repo, "add", "CONSTITUTION.md")
+    git(repo, "commit", "-m", "add protected file")
+    git(repo, "mv", "CONSTITUTION.md", "renamed.md")
+
+    decision = inspect_changes(repo, DEFAULT_CONFIG["policy"])
+
+    assert decision.risk == RiskLevel.HIGH
+    assert decision.changed_files == ["CONSTITUTION.md", "renamed.md"]
+    assert decision.forbidden_matches == ["CONSTITUTION.md"]

@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .gitstatus import parse_porcelain_v1_z
 from .models import PolicyDecision, RiskLevel
 
 
@@ -32,21 +33,16 @@ def _matches(path: str, pattern: str) -> bool:
 
 def inspect_changes(worktree: str | Path, policy: dict[str, Any]) -> PolicyDecision:
     root = Path(worktree).resolve()
-    status = _git(root, "status", "--porcelain=v1", "--untracked-files=all")
+    status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     if status.returncode != 0:
         raise RuntimeError(status.stderr.strip() or "unable to inspect git status")
 
-    changed_files: list[str] = []
-    untracked: list[str] = []
-    for line in status.stdout.splitlines():
-        if len(line) < 4:
-            continue
-        path = line[3:].strip()
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        changed_files.append(path)
-        if line.startswith("??"):
-            untracked.append(path)
+    entries = parse_porcelain_v1_z(status.stdout)
+    changed_files = [entry.path for entry in entries]
+    changed_files.extend(
+        entry.original_path for entry in entries if entry.original_path is not None
+    )
+    untracked = [entry.path for entry in entries if entry.untracked]
 
     numstat = _git(root, "diff", "--numstat", "HEAD")
     changed_lines = 0
