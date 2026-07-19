@@ -7,12 +7,20 @@ from urllib.request import Request, urlopen
 from wbz.config import DEFAULT_CONFIG
 from wbz.db import Database
 from wbz.orchestrator import Orchestrator
+from wbz.outreach import OutreachPolicy, OutreachScheduler
 from wbz.server import create_server
 from wbz.worktree import WorktreeManager
 
 
 def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
     database = Database(tmp_path / "state.db")
+    outreach = OutreachScheduler(database, OutreachPolicy.from_config(DEFAULT_CONFIG))
+    contact = outreach.register_contact(
+        email="reviewer@example.com",
+        display_name="Independent Reviewer",
+        initial_message_ref="gmail-message:initial",
+        initial_sent_at="2026-01-01T09:00:00Z",
+    )
     orchestrator = Orchestrator(
         DEFAULT_CONFIG, database, WorktreeManager(tmp_path / "worktrees"), adapters={}
     )
@@ -24,6 +32,11 @@ def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
         with urlopen(base + "/api/v1/health", timeout=5) as response:
             health = json.loads(response.read())
         assert health == {"status": "ok", "control_mode": "running"}
+
+        with urlopen(base + "/api/v1/status", timeout=5) as response:
+            status = json.loads(response.read())
+        assert status["outreach_contacts"][0]["id"] == contact["id"]
+        assert status["outreach_contacts"][0]["status"] == "active"
 
         request = Request(
             base + "/api/v1/control",
