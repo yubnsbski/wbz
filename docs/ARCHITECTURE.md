@@ -53,4 +53,19 @@ verified Capability records persist.
 - A generated spec cannot replace built-ins or weaken required stop conditions.
 - External GitHub mutations are outside the v0.1 runtime.
 
+## Outreach cadence
+
+External outreach is modeled as a small state machine, separate from message delivery:
+
+```text
+active -> replied
+active -> opted_out
+active -> exhausted
+```
+
+The scheduler calculates due contacts from persisted timestamps and policy. It cannot
+send messages. Delivery adapters must record an opaque message reference after success;
+failed sends therefore do not advance the cadence. Daily caps, fixed offsets, replies,
+and opt-outs are deterministic inputs that survive restart.
+
 See [THREAT_MODEL.md](THREAT_MODEL.md) for abuse cases and residual risk.

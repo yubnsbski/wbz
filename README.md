@@ -93,6 +93,23 @@ pause · resume · stop · rollback · change goal · release quarantine
 The v0.1 CLI and localhost API implement all six controls. Use `wbz goal` to change a
 top-level goal and `wbz release` to return a quarantined task to the bounded queue.
 
+## Bounded outreach cadence
+
+WBZ can record an initial message and calculate at most two follow-ups, seven and
+twenty-one days after that first message. The cadence is disabled by default and never
+sends email itself. A sender must confirm delivery before WBZ advances the schedule.
+Any reply or opt-out immediately removes the contact from future due lists.
+
+```powershell
+wbz --config wbz.yaml outreach add --name "Reviewer" --email reviewer@example.com --message-ref gmail-message:123
+wbz --config wbz.yaml outreach due
+wbz --config wbz.yaml outreach sent CONTACT_ID --message-ref gmail-message:456
+wbz --config wbz.yaml outreach reply CONTACT_ID --message-ref gmail-message:789
+```
+
+Only opaque message references are written to audit events. Email bodies are not stored.
+Enable the cadence explicitly in `wbz.yaml` only after reviewing its daily cap and delays.
+
 ## Safety boundaries
 
 - Each task runs in `.wbz-worktrees`, never in the source checkout.
@@ -101,6 +118,7 @@ top-level goal and `wbz release` to return a quarantined task to the bounded que
 - Builder and reviewer receive separate contexts.
 - Empty-time self-improvement is forbidden.
 - Retries and agent-spec creation are bounded by policy.
+- Outreach is reply-suppressed, capped per day, and exhausted after two follow-ups.
 - The dashboard binds only to loopback.
 - GitHub mutations are outside the v0.1 runtime.
 
@@ -122,6 +140,7 @@ wbz stop       stop the control plane
 wbz rollback   discard an isolated task worktree
 wbz release    release a quarantined task after human review
 wbz goal       change a top-level goal statement
+wbz outreach   manage a bounded, reply-suppressed follow-up cadence
 wbz demo       run an offline deterministic vertical slice
 ```
 

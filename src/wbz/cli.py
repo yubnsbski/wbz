@@ -13,7 +13,9 @@ from typing import Any
 from .adapters import build_adapters
 from .config import load_config, resolve_runtime_paths, write_default_config
 from .db import Database
+from .models import utc_now
 from .orchestrator import Orchestrator
+from .outreach import OutreachDisabled, OutreachPolicy, OutreachScheduler
 from .server import serve
 from .worktree import WorktreeManager
 
@@ -29,6 +31,13 @@ def runtime(config_path: str) -> tuple[dict[str, Any], Database, Orchestrator]:
         build_adapters(config),
     )
     return config, database, orchestrator
+
+
+def outreach_runtime(config_path: str) -> OutreachScheduler:
+    config, resolved_config = load_config(config_path)
+    paths = resolve_runtime_paths(config, resolved_config)
+    database = Database(paths["database"])
+    return OutreachScheduler(database, OutreachPolicy.from_config(config))
 
 
 def print_json(payload: Any) -> None:
@@ -143,6 +152,59 @@ def cmd_release(args: argparse.Namespace) -> int:
 def cmd_goal(args: argparse.Namespace) -> int:
     _, database, _ = runtime(args.config)
     print_json(database.update_goal(args.goal_id, args.statement))
+    return 0
+
+
+def cmd_outreach_add(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    contact = scheduler.register_contact(
+        email=args.email,
+        display_name=args.name,
+        initial_message_ref=args.message_ref,
+        initial_sent_at=args.sent_at or utc_now(),
+    )
+    print_json(contact)
+    return 0
+
+
+def cmd_outreach_list(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.list_contacts(limit=args.limit))
+    return 0
+
+
+def cmd_outreach_due(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    try:
+        due = scheduler.due_contacts(args.at)
+    except OutreachDisabled as error:
+        print_json({"enabled": False, "due": [], "reason": str(error)})
+        return 0
+    print_json({"enabled": True, "due": due})
+    return 0
+
+
+def cmd_outreach_sent(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(
+        scheduler.record_follow_up(
+            args.contact_id,
+            args.message_ref,
+            sent_at=args.sent_at,
+        )
+    )
+    return 0
+
+
+def cmd_outreach_reply(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.record_reply(args.contact_id, args.message_ref))
+    return 0
+
+
+def cmd_outreach_opt_out(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.opt_out(args.contact_id, args.evidence_ref))
     return 0
 
 
@@ -281,6 +343,54 @@ def build_parser() -> argparse.ArgumentParser:
     goal_parser.add_argument("goal_id")
     goal_parser.add_argument("--statement", required=True)
     goal_parser.set_defaults(func=cmd_goal)
+
+    outreach_parser = commands.add_parser(
+        "outreach", help="Manage a bounded, reply-suppressed follow-up cadence"
+    )
+    outreach_commands = outreach_parser.add_subparsers(
+        dest="outreach_command", required=True
+    )
+
+    outreach_add = outreach_commands.add_parser(
+        "add", help="Register a previously sent first message"
+    )
+    outreach_add.add_argument("--email", required=True)
+    outreach_add.add_argument("--name", required=True)
+    outreach_add.add_argument("--message-ref", required=True)
+    outreach_add.add_argument("--sent-at", help="Timezone-aware ISO-8601 timestamp")
+    outreach_add.set_defaults(func=cmd_outreach_add)
+
+    outreach_list = outreach_commands.add_parser("list", help="List outreach contacts")
+    outreach_list.add_argument("--limit", type=int, default=100)
+    outreach_list.set_defaults(func=cmd_outreach_list)
+
+    outreach_due = outreach_commands.add_parser(
+        "due", help="List follow-ups currently allowed by policy"
+    )
+    outreach_due.add_argument("--at", help="Timezone-aware ISO-8601 timestamp")
+    outreach_due.set_defaults(func=cmd_outreach_due)
+
+    outreach_sent = outreach_commands.add_parser(
+        "sent", help="Record a follow-up after a sender confirms delivery"
+    )
+    outreach_sent.add_argument("contact_id")
+    outreach_sent.add_argument("--message-ref", required=True)
+    outreach_sent.add_argument("--sent-at", help="Timezone-aware ISO-8601 timestamp")
+    outreach_sent.set_defaults(func=cmd_outreach_sent)
+
+    outreach_reply = outreach_commands.add_parser(
+        "reply", help="Record a reply and stop all future follow-ups"
+    )
+    outreach_reply.add_argument("contact_id")
+    outreach_reply.add_argument("--message-ref", required=True)
+    outreach_reply.set_defaults(func=cmd_outreach_reply)
+
+    outreach_opt_out = outreach_commands.add_parser(
+        "opt-out", help="Stop all future follow-ups for a contact"
+    )
+    outreach_opt_out.add_argument("contact_id")
+    outreach_opt_out.add_argument("--evidence-ref")
+    outreach_opt_out.set_defaults(func=cmd_outreach_opt_out)
 
     serve_parser = commands.add_parser("serve", help="Serve the local audit dashboard")
     serve_parser.add_argument("--host", default="127.0.0.1")
