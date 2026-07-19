@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from .gitstatus import parse_porcelain_v1_z
+
 
 @dataclass(slots=True)
 class Worktree:
@@ -55,12 +57,16 @@ class WorktreeManager:
         result = self._git(root, "diff", "--no-ext-diff", "--binary", "HEAD")
         if result.returncode != 0:
             raise RuntimeError(result.stderr.strip())
-        status = self._git(root, "status", "--porcelain=v1", "--untracked-files=all")
+        status = self._git(
+            root, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+        )
+        if status.returncode != 0:
+            raise RuntimeError(status.stderr.strip() or "unable to inspect git status")
         untracked_content: list[str] = []
-        for line in status.stdout.splitlines():
-            if not line.startswith("?? "):
+        for entry in parse_porcelain_v1_z(status.stdout):
+            if not entry.untracked:
                 continue
-            relative = line[3:].strip()
+            relative = entry.path
             target = (root / relative).resolve()
             if root in target.parents and target.is_file():
                 try:
