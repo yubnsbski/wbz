@@ -108,6 +108,20 @@ CREATE TABLE IF NOT EXISTS risk_events (
     resolved_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS collaborator_invitations (
+    id TEXT PRIMARY KEY,
+    repository TEXT NOT NULL,
+    username TEXT NOT NULL,
+    permission TEXT NOT NULL CHECK (permission = 'pull'),
+    consent_evidence TEXT NOT NULL,
+    status TEXT NOT NULL,
+    github_invitation_id TEXT,
+    error_detail TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(repository, username)
+);
+
 CREATE TABLE IF NOT EXISTS audit_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT REFERENCES tasks(id),
@@ -129,6 +143,8 @@ VALUES(1, 'running', CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_tasks_runnable ON tasks(state, available_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_events(task_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_failure_patterns_updated ON failure_patterns(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_collaborator_invitations_created
+ON collaborator_invitations(created_at DESC);
 """
 
 
@@ -583,6 +599,102 @@ class Database:
         self.audit(task_id, "risk.detected", "policy", {"level": level, "code": code, **details})
         return event_id
 
+    def record_collaborator_invitation(
+        self,
+        repository: str,
+        username: str,
+        permission: str,
+        consent_evidence: str,
+        status: str,
+        error_detail: str | None = None,
+    ) -> dict[str, Any]:
+        now = utc_now()
+        invitation_id = uuid.uuid4().hex
+        with self.transaction() as connection:
+            connection.execute(
+                """INSERT INTO collaborator_invitations(
+                       id, repository, username, permission, consent_evidence, status,
+                       error_detail, created_at, updated_at
+                   ) VALUES(?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(repository, username) DO UPDATE SET
+                       consent_evidence=excluded.consent_evidence,
+                       status=excluded.status,
+                       error_detail=excluded.error_detail,
+                       updated_at=excluded.updated_at""",
+                (
+                    invitation_id,
+                    repository,
+                    username,
+                    permission,
+                    consent_evidence,
+                    status,
+                    error_detail,
+                    now,
+                    now,
+                ),
+            )
+            row = connection.execute(
+                "SELECT id FROM collaborator_invitations WHERE repository=? AND username=?",
+                (repository, username),
+            ).fetchone()
+        return self.get_collaborator_invitation_by_id(str(row["id"]))
+
+    def update_collaborator_invitation(
+        self,
+        invitation_id: str,
+        status: str,
+        github_invitation_id: str | None = None,
+        error_detail: str | None = None,
+    ) -> dict[str, Any]:
+        with self.transaction() as connection:
+            cursor = connection.execute(
+                """UPDATE collaborator_invitations
+                   SET status=?, github_invitation_id=?, error_detail=?, updated_at=?
+                   WHERE id=?""",
+                (status, github_invitation_id, error_detail, utc_now(), invitation_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(invitation_id)
+        return self.get_collaborator_invitation_by_id(invitation_id)
+
+    def get_collaborator_invitation(
+        self, repository: str, username: str
+    ) -> dict[str, Any] | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT * FROM collaborator_invitations
+                   WHERE repository=? AND username=?""",
+                (repository, username),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def get_collaborator_invitation_by_id(self, invitation_id: str) -> dict[str, Any]:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM collaborator_invitations WHERE id=?", (invitation_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(invitation_id)
+        return dict(row)
+
+    def list_collaborator_invitations(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                """SELECT * FROM collaborator_invitations
+                   ORDER BY created_at DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_collaborator_invitations_today(self) -> int:
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT COUNT(*) AS total FROM collaborator_invitations
+                   WHERE substr(created_at, 1, 10) = substr(?, 1, 10)""",
+                (utc_now(),),
+            ).fetchone()
+        return int(row["total"])
+
     def audit(
         self,
         task_id: str | None,
@@ -635,5 +747,6 @@ class Database:
             "risk_events": self.list_risk_events(),
             "capabilities": self.list_capabilities(),
             "failure_patterns": self.list_failure_patterns(),
+            "collaborator_invitations": self.list_collaborator_invitations(),
             "events": self.list_audit_events(limit=50),
         }

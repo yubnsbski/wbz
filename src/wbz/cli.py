@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .adapters import build_adapters
+from .collaborators import GitHubCollaboratorInviter
 from .config import load_config, resolve_runtime_paths, write_default_config
 from .db import Database
 from .orchestrator import Orchestrator
@@ -69,6 +70,25 @@ def _git_probe() -> dict[str, Any]:
         return {"available": False, "detail": str(error)}
 
 
+def _gh_probe() -> dict[str, Any]:
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "status", "--hostname", "github.com"],
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=15,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return {
+            "available": result.returncode == 0,
+            "detail": (result.stdout or result.stderr).strip(),
+        }
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"available": False, "detail": str(error)}
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     config, database, orchestrator = runtime(args.config)
     report = {
@@ -76,6 +96,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "git": _git_probe(),
         "claude": orchestrator.adapters["claude"].probe(),
         "codex": orchestrator.adapters["codex"].probe(),
+        "github": _gh_probe(),
         "database": {"available": database.path.exists(), "detail": str(database.path)},
         "policy": {
             "max_attempts": config["runtime"]["max_attempts"],
@@ -86,6 +107,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     report["ready"] = all(
         report[name]["available"] for name in ("python", "git", "claude", "codex", "database")
     )
+    if config["collaboration"]["auto_invite_enabled"]:
+        report["ready"] = report["ready"] and report["github"]["available"]
     print_json(report)
     return 0 if report["ready"] else 1
 
@@ -143,6 +166,19 @@ def cmd_release(args: argparse.Namespace) -> int:
 def cmd_goal(args: argparse.Namespace) -> int:
     _, database, _ = runtime(args.config)
     print_json(database.update_goal(args.goal_id, args.statement))
+    return 0
+
+
+def cmd_collaborator_invite(args: argparse.Namespace) -> int:
+    config, database, _ = runtime(args.config)
+    inviter = GitHubCollaboratorInviter(config, database)
+    print_json(inviter.invite(args.repository, args.username, args.consent_evidence))
+    return 0
+
+
+def cmd_collaborator_list(args: argparse.Namespace) -> int:
+    _, database, _ = runtime(args.config)
+    print_json(database.list_collaborator_invitations())
     return 0
 
 
@@ -281,6 +317,28 @@ def build_parser() -> argparse.ArgumentParser:
     goal_parser.add_argument("goal_id")
     goal_parser.add_argument("--statement", required=True)
     goal_parser.set_defaults(func=cmd_goal)
+
+    collaborator_parser = commands.add_parser(
+        "collaborator", help="Manage consent-gated GitHub collaborator invitations"
+    )
+    collaborator_commands = collaborator_parser.add_subparsers(
+        dest="collaborator_command", required=True
+    )
+    collaborator_invite = collaborator_commands.add_parser(
+        "invite", help="Invite an explicitly consenting GitHub user with pull permission"
+    )
+    collaborator_invite.add_argument("--repository", required=True, help="owner/name")
+    collaborator_invite.add_argument("--username", required=True)
+    collaborator_invite.add_argument(
+        "--consent-evidence",
+        required=True,
+        help="Opaque message ID or public URL proving explicit opt-in",
+    )
+    collaborator_invite.set_defaults(func=cmd_collaborator_invite)
+    collaborator_list = collaborator_commands.add_parser(
+        "list", help="List invitation decisions and evidence references"
+    )
+    collaborator_list.set_defaults(func=cmd_collaborator_list)
 
     serve_parser = commands.add_parser("serve", help="Serve the local audit dashboard")
     serve_parser.add_argument("--host", default="127.0.0.1")

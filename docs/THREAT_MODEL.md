@@ -23,6 +23,7 @@
 | Restart during execution | active-state recovery and persisted worktree | interruption can leave partial task changes |
 | localhost cross-site control | Host, Origin, Fetch Metadata, JSON checks, CSP | trusted local processes can still call the API |
 | Silent external publication | no push/PR/merge/deploy runtime tools | human or another process can publish worktrees |
+| Unsolicited collaborator invitation | explicit opt-in reference, public-repository allowlist, `pull`-only role, daily cap, idempotent audit record | an upstream intake process must establish genuine consent |
 
 ## Explicit non-goals
 
