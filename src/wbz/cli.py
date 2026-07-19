@@ -233,6 +233,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
     _run_git(repository, "commit", "-m", "demo: failing calculator")
 
     database = Database(demo_root / "state.db")
+    database.record_collaborator_invitation(
+        "example/wbz-demo",
+        "demo-reviewer",
+        "pull",
+        "gmail-message:demo-only",
+        "invited",
+    )
     orchestrator = Orchestrator(
         config,
         database,
