@@ -58,6 +58,11 @@ Copy-Item wbz.example.yaml wbz.yaml
 .venv\Scripts\wbz --config wbz.yaml doctor
 ```
 
+`wbz doctor` reads CLI versions and local authentication status without running model
+inference. Identity and organization fields returned by provider CLIs are discarded.
+Readiness is true only when Git, Python, SQLite, Claude Code, and Codex are available and
+both model CLI sessions are authenticated.
+
 Run the deterministic, zero-cost demo:
 
 ```powershell

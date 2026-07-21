@@ -69,6 +69,17 @@ def _git_probe() -> dict[str, Any]:
         return {"available": False, "detail": str(error)}
 
 
+def _doctor_ready(report: dict[str, Any]) -> bool:
+    local_components_ready = all(
+        report[name]["available"] for name in ("python", "git", "database")
+    )
+    model_sessions_ready = all(
+        report[name]["available"] and report[name]["authenticated"] is True
+        for name in ("claude", "codex")
+    )
+    return local_components_ready and model_sessions_ready
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     config, database, orchestrator = runtime(args.config)
     report = {
@@ -83,9 +94,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             "parallel_tasks": config["runtime"]["max_parallel_tasks"],
         },
     }
-    report["ready"] = all(
-        report[name]["available"] for name in ("python", "git", "claude", "codex", "database")
-    )
+    report["ready"] = _doctor_ready(report)
     print_json(report)
     return 0 if report["ready"] else 1
 
