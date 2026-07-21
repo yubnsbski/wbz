@@ -106,10 +106,15 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    _, database, orchestrator = runtime(args.config)
+    config, database, orchestrator = runtime(args.config)
     recovered = database.recover_interrupted_tasks()
     if recovered:
         print_json({"recovered_tasks": recovered})
+    recovered_dispatches = OutreachScheduler(
+        database, OutreachPolicy.from_config(config)
+    ).recover_interrupted_follow_ups()
+    if recovered_dispatches:
+        print_json({"recovered_dispatches": recovered_dispatches})
     if args.fake:
         orchestrator.use_fake_adapters()
     while True:
@@ -184,15 +189,39 @@ def cmd_outreach_due(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_outreach_claim(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.claim_follow_up(args.contact_id))
+    return 0
+
+
+def cmd_outreach_dispatches(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.list_dispatches(limit=args.limit))
+    return 0
+
+
 def cmd_outreach_sent(args: argparse.Namespace) -> int:
     scheduler = outreach_runtime(args.config)
     print_json(
         scheduler.record_follow_up(
-            args.contact_id,
+            args.dispatch_id,
             args.message_ref,
             sent_at=args.sent_at,
         )
     )
+    return 0
+
+
+def cmd_outreach_fail(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json(scheduler.fail_follow_up(args.dispatch_id, args.reason))
+    return 0
+
+
+def cmd_outreach_recover(args: argparse.Namespace) -> int:
+    scheduler = outreach_runtime(args.config)
+    print_json({"recovered_dispatches": scheduler.recover_interrupted_follow_ups()})
     return 0
 
 
@@ -370,13 +399,37 @@ def build_parser() -> argparse.ArgumentParser:
     outreach_due.add_argument("--at", help="Timezone-aware ISO-8601 timestamp")
     outreach_due.set_defaults(func=cmd_outreach_due)
 
+    outreach_claim = outreach_commands.add_parser(
+        "claim", help="Atomically reserve one due follow-up before delivery"
+    )
+    outreach_claim.add_argument("contact_id")
+    outreach_claim.set_defaults(func=cmd_outreach_claim)
+
+    outreach_dispatches = outreach_commands.add_parser(
+        "dispatches", help="List delivery reservations and outcomes"
+    )
+    outreach_dispatches.add_argument("--limit", type=int, default=100)
+    outreach_dispatches.set_defaults(func=cmd_outreach_dispatches)
+
     outreach_sent = outreach_commands.add_parser(
         "sent", help="Record a follow-up after a sender confirms delivery"
     )
-    outreach_sent.add_argument("contact_id")
+    outreach_sent.add_argument("dispatch_id")
     outreach_sent.add_argument("--message-ref", required=True)
     outreach_sent.add_argument("--sent-at", help="Timezone-aware ISO-8601 timestamp")
     outreach_sent.set_defaults(func=cmd_outreach_sent)
+
+    outreach_fail = outreach_commands.add_parser(
+        "fail", help="Record an uncertain delivery and require human review"
+    )
+    outreach_fail.add_argument("dispatch_id")
+    outreach_fail.add_argument("--reason", required=True)
+    outreach_fail.set_defaults(func=cmd_outreach_fail)
+
+    outreach_recover = outreach_commands.add_parser(
+        "recover", help="Quarantine interrupted delivery reservations"
+    )
+    outreach_recover.set_defaults(func=cmd_outreach_recover)
 
     outreach_reply = outreach_commands.add_parser(
         "reply", help="Record a reply and stop all future follow-ups"

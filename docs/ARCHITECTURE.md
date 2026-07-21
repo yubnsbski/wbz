@@ -58,14 +58,19 @@ verified Capability records persist.
 External outreach is modeled as a small state machine, separate from message delivery:
 
 ```text
-active -> replied
-active -> opted_out
-active -> exhausted
+active -> attempting -> active
+                   `-> exhausted
+                   `-> review_required  (failure or interruption)
+active/attempting -> replied
+active/attempting -> opted_out
 ```
 
 The scheduler calculates due contacts from persisted timestamps and policy. It cannot
-send messages. Delivery adapters must record an opaque message reference after success;
-failed sends therefore do not advance the cadence. Daily caps, fixed offsets, replies,
-and opt-outs are deterministic inputs that survive restart.
+send messages. Before external delivery, it atomically creates a dispatch reservation
+and consumes one slot from the persisted daily cap. Delivery adapters then record an
+opaque message reference after confirmed success. A failed or interrupted dispatch
+moves the contact to `review_required`, preventing automatic retries with an uncertain
+delivery outcome. Fixed offsets, replies, opt-outs, reservations, and outcomes survive
+restart and are exposed in the audit snapshot.
 
 See [THREAT_MODEL.md](THREAT_MODEL.md) for abuse cases and residual risk.

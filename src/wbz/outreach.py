@@ -8,14 +8,20 @@ from typing import Any
 
 from .db import Database
 from .models import utc_now
-from .outreach_store import OutreachStore
+from .outreach_store import (
+    OutreachStore,
+    StoreClaimRejected,
+    StoreDailyCapReached,
+)
 
 
 class OutreachStatus(StrEnum):
     ACTIVE = "active"
+    ATTEMPTING = "attempting"
     REPLIED = "replied"
     OPTED_OUT = "opted_out"
     EXHAUSTED = "exhausted"
+    REVIEW_REQUIRED = "review_required"
 
 
 class OutreachError(RuntimeError):
@@ -148,7 +154,7 @@ class OutreachScheduler:
         if not self.policy.enabled:
             raise OutreachDisabled("outreach cadence is disabled by policy")
         now = parse_timestamp(at or utc_now())
-        remaining = self.policy.daily_send_cap - self._follow_ups_sent_today(now)
+        remaining = self.policy.daily_send_cap - self._dispatches_claimed_today(now)
         if remaining <= 0:
             return []
         return self.store.list_due(
@@ -160,9 +166,48 @@ class OutreachScheduler:
     def list_contacts(self, limit: int = 100) -> list[dict[str, Any]]:
         return self.store.list_contacts(limit=limit)
 
+    def list_dispatches(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.store.list_dispatches(limit=limit)
+
+    def claim_follow_up(
+        self, contact_id: str, claimed_at: str | datetime | None = None
+    ) -> dict[str, dict[str, Any]]:
+        if not self.policy.enabled:
+            raise OutreachDisabled("outreach cadence is disabled by policy")
+        claimed = parse_timestamp(claimed_at or utc_now())
+        day_start, day_end = self._utc_day_bounds(claimed)
+        try:
+            result = self.store.claim_follow_up(
+                contact_id=contact_id,
+                claimed_at=format_timestamp(claimed),
+                day_start=format_timestamp(day_start),
+                day_end=format_timestamp(day_end),
+                max_follow_ups=self.policy.max_follow_ups,
+                daily_send_cap=self.policy.daily_send_cap,
+            )
+        except StoreDailyCapReached as error:
+            raise DailySendCapReached(str(error)) from error
+        except StoreClaimRejected as error:
+            if "not due" in str(error):
+                raise FollowUpNotDue(str(error)) from error
+            raise OutreachError(str(error)) from error
+
+        dispatch = result["dispatch"]
+        self.database.audit(
+            None,
+            "outreach.follow_up_claimed",
+            "scheduler",
+            {
+                "contact_id": contact_id,
+                "dispatch_id": dispatch["id"],
+                "follow_up_number": dispatch["follow_up_number"],
+            },
+        )
+        return result
+
     def record_follow_up(
         self,
-        contact_id: str,
+        dispatch_id: str,
         message_ref: str,
         sent_at: str | datetime | None = None,
     ) -> dict[str, Any]:
@@ -170,49 +215,87 @@ class OutreachScheduler:
         if not cleaned_ref:
             raise ValueError("message reference is required")
 
+        dispatch = self.store.get_dispatch(dispatch_id)
+        contact_id = str(dispatch["contact_id"])
         existing_owner = self.store.message_owner(cleaned_ref)
         if existing_owner:
-            if existing_owner == contact_id:
+            if (
+                existing_owner == contact_id
+                and dispatch["status"] == "sent"
+                and dispatch["message_ref"] == cleaned_ref
+            ):
                 return self.store.get_contact(contact_id)
-            raise OutreachError("message reference belongs to another contact")
+            raise OutreachError(
+                "message reference is already associated with another dispatch"
+            )
 
         contact = self.store.get_contact(contact_id)
-        if contact["status"] != OutreachStatus.ACTIVE.value:
-            raise OutreachError(f"contact is not active: {contact['status']}")
-        if int(contact["follow_up_count"]) >= self.policy.max_follow_ups:
-            raise OutreachError("follow-up limit reached")
-
         sent = parse_timestamp(sent_at or utc_now())
-        due_at = contact["next_due_at"]
-        if due_at is None or sent < parse_timestamp(due_at):
-            raise FollowUpNotDue("follow-up is not due")
-        if self._follow_ups_sent_today(sent) >= self.policy.daily_send_cap:
-            raise DailySendCapReached("daily follow-up cap reached")
-
-        follow_up_count = int(contact["follow_up_count"]) + 1
+        if sent < parse_timestamp(dispatch["claimed_at"]):
+            raise OutreachError("delivery timestamp cannot predate its dispatch claim")
+        follow_up_count = int(dispatch["follow_up_number"])
         initial_sent = parse_timestamp(contact["initial_sent_at"])
         next_due = self._next_due(initial_sent, follow_up_count)
         status = OutreachStatus.ACTIVE if next_due else OutreachStatus.EXHAUSTED
-        updated = self.store.record_follow_up(
-            contact_id=contact_id,
-            message_ref=cleaned_ref,
-            sent_at=format_timestamp(sent),
-            follow_up_count=follow_up_count,
-            status=status.value,
-            next_due_at=format_timestamp(next_due) if next_due else None,
-        )
+        try:
+            updated = self.store.complete_follow_up(
+                dispatch_id=dispatch_id,
+                message_ref=cleaned_ref,
+                sent_at=format_timestamp(sent),
+                status=status.value,
+                next_due_at=format_timestamp(next_due) if next_due else None,
+            )
+        except StoreClaimRejected as error:
+            raise OutreachError(str(error)) from error
         self.database.audit(
             None,
             "outreach.follow_up_recorded",
-            "human",
+            "delivery",
             {
                 "contact_id": contact_id,
+                "dispatch_id": dispatch_id,
                 "follow_up_count": follow_up_count,
                 "status": status.value,
                 "message_ref": cleaned_ref,
             },
         )
         return updated
+
+    def fail_follow_up(self, dispatch_id: str, error: str) -> dict[str, Any]:
+        cleaned_error = error.strip()
+        if not cleaned_error:
+            raise ValueError("failure reason is required")
+        dispatch = self.store.get_dispatch(dispatch_id)
+        try:
+            updated = self.store.fail_follow_up(dispatch_id, cleaned_error)
+        except StoreClaimRejected as failure:
+            raise OutreachError(str(failure)) from failure
+        self.database.audit(
+            None,
+            "outreach.follow_up_failed",
+            "delivery",
+            {
+                "contact_id": dispatch["contact_id"],
+                "dispatch_id": dispatch_id,
+                "reason": cleaned_error,
+                "status": OutreachStatus.REVIEW_REQUIRED.value,
+            },
+        )
+        return updated
+
+    def recover_interrupted_follow_ups(self) -> list[str]:
+        dispatch_ids = self.store.recover_interrupted()
+        for dispatch_id in dispatch_ids:
+            self.database.audit(
+                None,
+                "outreach.follow_up_interrupted",
+                "control-plane",
+                {
+                    "dispatch_id": dispatch_id,
+                    "status": OutreachStatus.REVIEW_REQUIRED.value,
+                },
+            )
+        return dispatch_ids
 
     def record_reply(self, contact_id: str, message_ref: str) -> dict[str, Any]:
         cleaned_ref = message_ref.strip()
@@ -250,11 +333,15 @@ class OutreachScheduler:
         delay_days = self.policy.follow_up_delays_days[follow_up_count]
         return initial_sent_at + timedelta(days=delay_days)
 
-    def _follow_ups_sent_today(self, at: datetime) -> int:
+    @staticmethod
+    def _utc_day_bounds(at: datetime) -> tuple[datetime, datetime]:
         day_start = at.astimezone(UTC).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        day_end = day_start + timedelta(days=1)
-        return self.store.follow_ups_sent_between(
+        return day_start, day_start + timedelta(days=1)
+
+    def _dispatches_claimed_today(self, at: datetime) -> int:
+        day_start, day_end = self._utc_day_bounds(at)
+        return self.store.dispatches_claimed_between(
             format_timestamp(day_start), format_timestamp(day_end)
         )

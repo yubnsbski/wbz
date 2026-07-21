@@ -452,6 +452,7 @@ Return only the required structured review. Use pass, revise, or block.
     def dashboard_snapshot(self) -> dict[str, Any]:
         snapshot = self.database.dashboard_snapshot()
         snapshot["outreach_contacts"] = self.outreach_store.list_contacts()
+        snapshot["outreach_dispatches"] = self.outreach_store.list_dispatches()
         for task in snapshot["tasks"]:
             path_value = task.get("worktree_path")
             task["rollback_available"] = bool(path_value and Path(path_value).exists())
