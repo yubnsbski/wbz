@@ -78,6 +78,9 @@ Then visit `http://127.0.0.1:8765`.
 
 Configure allowed checks and policy boundaries in `wbz.yaml`, then submit a bounded goal:
 
+Configuration keys are strict: unknown top-level, nested, or check fields are rejected
+so a typo cannot silently widen a safety boundary.
+
 ```powershell
 wbz --config wbz.yaml submit --repository C:\path\to\repo --goal "Repair the failing parser test"
 wbz --config wbz.yaml run --once

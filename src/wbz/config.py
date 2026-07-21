@@ -44,6 +44,27 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "checks": [],
 }
 
+CHECK_FIELDS = {"name", "command", "timeout_seconds"}
+
+
+def _validate_override_fields(
+    override: dict[str, Any],
+    defaults: dict[str, Any],
+    prefix: str = "",
+) -> None:
+    unknown = sorted(set(override) - set(defaults))
+    if unknown:
+        names = ", ".join(f"{prefix}{name}" for name in unknown)
+        raise ValueError(f"unknown wbz.yaml field(s): {names}")
+
+    for key, value in override.items():
+        default = defaults[key]
+        path = f"{prefix}{key}"
+        if isinstance(default, dict):
+            if not isinstance(value, dict):
+                raise ValueError(f"wbz.yaml field {path} must be a mapping")
+            _validate_override_fields(value, default, f"{path}.")
+
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(base)
@@ -78,7 +99,7 @@ def validate_config(config: dict[str, Any]) -> None:
     checks = config.get("checks", [])
     if not isinstance(checks, list):
         raise ValueError("checks must be a list")
-    for check in checks:
+    for index, check in enumerate(checks):
         if (
             not isinstance(check, dict)
             or not check.get("name")
@@ -86,6 +107,10 @@ def validate_config(config: dict[str, Any]) -> None:
             or not check["command"]
         ):
             raise ValueError("each check requires a name and non-empty command list")
+        unknown = sorted(set(check) - CHECK_FIELDS)
+        if unknown:
+            names = ", ".join(f"checks[{index}].{name}" for name in unknown)
+            raise ValueError(f"unknown wbz.yaml field(s): {names}")
 
 
 def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:
@@ -96,6 +121,7 @@ def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:
         if parsed is not None and not isinstance(parsed, dict):
             raise ValueError("wbz.yaml must contain a mapping")
         override = parsed or {}
+    _validate_override_fields(override, DEFAULT_CONFIG)
     config = _merge(DEFAULT_CONFIG, override)
     validate_config(config)
     return config, config_path
