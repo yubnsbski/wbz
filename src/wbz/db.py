@@ -530,6 +530,18 @@ class Database:
             ).fetchone()["attempts"]
         return int(attempts)
 
+    def clear_task_worktree(self, task_id: str) -> dict[str, Any]:
+        with self.transaction() as connection:
+            result = connection.execute(
+                """UPDATE tasks
+                   SET worktree_path=NULL, branch_name=NULL, updated_at=?
+                   WHERE id=?""",
+                (utc_now(), task_id),
+            )
+            if result.rowcount != 1:
+                raise KeyError(task_id)
+        return self.get_task(task_id)
+
     def start_run(self, task_id: str, attempt: int, role: str, provider: str) -> str:
         run_id = uuid.uuid4().hex
         with self.transaction() as connection:

@@ -428,9 +428,34 @@ Return only the required structured review. Use pass, revise, or block.
         task = self.database.get_task(task_id)
         if not task.get("worktree_path"):
             raise ValueError("task has no worktree")
-        self.worktrees.rollback(task["worktree_path"], task["repository_path"])
-        self.database.audit(task_id, "task.rolled_back", "human", {"worktree": task["worktree_path"]})
-        return self.database.get_task(task_id)
+        state = TaskState(task["state"])
+        active_states = {
+            TaskState.PLANNING,
+            TaskState.EXECUTING,
+            TaskState.VERIFYING,
+            TaskState.REVIEWING,
+        }
+        if state in active_states:
+            raise ValueError("cannot roll back a task while it is actively running")
+
+        worktree_path = task["worktree_path"]
+        if state not in {TaskState.COMPLETED, TaskState.CANCELLED}:
+            task = self.database.transition(
+                task_id,
+                TaskState.CANCELLED,
+                "human",
+                {"reason": "rollback requested"},
+            )
+
+        self.worktrees.rollback(worktree_path, task["repository_path"])
+        task = self.database.clear_task_worktree(task_id)
+        self.database.audit(
+            task_id,
+            "task.rolled_back",
+            "human",
+            {"worktree": worktree_path, "state": task["state"]},
+        )
+        return task
 
     def release_task(self, task_id: str) -> dict[str, Any]:
         task = self.database.get_task(task_id)
