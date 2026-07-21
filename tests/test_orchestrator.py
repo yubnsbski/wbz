@@ -4,6 +4,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from wbz.config import DEFAULT_CONFIG
 from wbz.adapters import ModelAdapter
 from wbz.db import Database
@@ -111,8 +113,77 @@ def test_vertical_slice_is_isolated_reviewed_and_audited(tmp_path: Path) -> None
     assert any(event["event_type"] == "verification.completed" for event in events)
     assert any(event["event_type"] == "review.recorded" for event in events)
 
-    orchestrator.rollback_task(submitted["task"]["id"])
+    rolled_back = orchestrator.rollback_task(submitted["task"]["id"])
     assert not worktree.exists()
+    assert rolled_back["state"] == "completed"
+    assert rolled_back["worktree_path"] is None
+    assert rolled_back["branch_name"] is None
+
+
+def test_rollback_cancels_incomplete_task_and_prevents_release(tmp_path: Path) -> None:
+    target = create_target(tmp_path)
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    config["checks"] = [
+        {"name": "unit", "command": [sys.executable, "-c", "raise SystemExit(0)"]}
+    ]
+    config["policy"]["forbidden_paths"] = [
+        *config["policy"]["forbidden_paths"],
+        "calculator.py",
+    ]
+    database = Database(tmp_path / "state.db")
+    orchestrator = Orchestrator(
+        config,
+        database,
+        WorktreeManager(tmp_path / "worktrees"),
+    )
+
+    def fake(worktree: Path, prompt: str, spec: Any) -> dict[str, Any]:
+        source = worktree / "calculator.py"
+        source.write_text(
+            source.read_text(encoding="utf-8").replace("a - b", "a + b"),
+            encoding="utf-8",
+        )
+        return {"summary": "candidate patch", "changed": True, "evidence": ["diff"]}
+
+    orchestrator.use_fake_adapters(fake)
+    submitted = orchestrator.submit("Repair a protected file", target)
+    waiting = orchestrator.run_once()
+
+    assert waiting is not None and waiting["state"] == "waiting_human"
+    worktree = Path(waiting["worktree_path"])
+    rolled_back = orchestrator.rollback_task(submitted["task"]["id"])
+
+    assert rolled_back["state"] == "cancelled"
+    assert rolled_back["worktree_path"] is None
+    assert rolled_back["branch_name"] is None
+    assert not worktree.exists()
+    with pytest.raises(ValueError, match="only waiting_human or quarantined"):
+        orchestrator.release_task(submitted["task"]["id"])
+
+
+def test_rollback_rejects_active_task_without_removing_worktree(tmp_path: Path) -> None:
+    target = create_target(tmp_path)
+    database = Database(tmp_path / "state.db")
+    worktrees = WorktreeManager(tmp_path / "worktrees")
+    orchestrator = Orchestrator(DEFAULT_CONFIG, database, worktrees)
+    submitted = orchestrator.submit("Active task", target)
+    task_id = submitted["task"]["id"]
+    created = worktrees.create(target, task_id)
+    database.transition(
+        task_id,
+        "planning",
+        "test",
+        worktree_path=str(created.path),
+        branch_name=created.branch,
+    )
+
+    try:
+        with pytest.raises(ValueError, match="actively running"):
+            orchestrator.rollback_task(task_id)
+        assert created.path.exists()
+        assert database.get_task(task_id)["state"] == "planning"
+    finally:
+        worktrees.rollback(created.path, target)
 
 
 def test_capacity_failure_waits_without_spinning(tmp_path: Path) -> None:

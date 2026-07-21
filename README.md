@@ -92,6 +92,8 @@ pause · resume · stop · rollback · change goal · release quarantine
 
 The v0.1 CLI and localhost API implement all six controls. Use `wbz goal` to change a
 top-level goal and `wbz release` to return a quarantined task to the bounded queue.
+Rollback cancels an incomplete task before discarding its worktree; completed task
+records remain completed. Active tasks must finish or stop before rollback.
 
 ## Safety boundaries
 
