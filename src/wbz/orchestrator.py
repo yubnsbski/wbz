@@ -324,7 +324,11 @@ Return only the required structured review. Use pass, revise, or block.
             signature = self._failure_signature(checks)
             return self._retry_or_quarantine(task, signature, "evaluator")
 
-        decision = inspect_changes(worktree, self.config["policy"])
+        decision = inspect_changes(
+            worktree,
+            self.config["policy"],
+            agent_allowed_paths=spec.allowed_paths,
+        )
         self.database.audit(task["id"], "policy.evaluated", "policy", decision.to_dict())
         route = route_for_risk(decision.risk, self.config["policy"])
         if trial_spec and route == "auto":
