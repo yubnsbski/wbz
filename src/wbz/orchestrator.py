@@ -326,6 +326,21 @@ Return only the required structured review. Use pass, revise, or block.
 
         decision = inspect_changes(worktree, self.config["policy"])
         self.database.audit(task["id"], "policy.evaluated", "policy", decision.to_dict())
+        if not checks:
+            details = {
+                "reason": "no deterministic checks are configured",
+                "policy": decision.to_dict(),
+            }
+            self.database.add_risk_event(
+                task["id"], "high", "verification.missing", details
+            )
+            return self.database.transition(
+                task["id"],
+                TaskState.WAITING_HUMAN,
+                "evaluator",
+                details,
+                risk="high",
+            )
         route = route_for_risk(decision.risk, self.config["policy"])
         if trial_spec and route == "auto":
             route = "review"

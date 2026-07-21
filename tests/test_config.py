@@ -21,3 +21,22 @@ def test_idle_self_improvement_is_rejected(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="idle self-improvement"):
         load_config(config_path)
+
+
+def test_empty_check_command_is_rejected(tmp_path: Path) -> None:
+    config_path = tmp_path / "wbz.yaml"
+    config_path.write_text(
+        "version: 1\nchecks:\n  - name: unit\n    command: []\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="non-empty command"):
+        load_config(config_path)
+
+
+def test_checks_must_be_a_list(tmp_path: Path) -> None:
+    config_path = tmp_path / "wbz.yaml"
+    config_path.write_text("version: 1\nchecks: invalid\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="checks must be a list"):
+        load_config(config_path)

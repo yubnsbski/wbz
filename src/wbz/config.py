@@ -75,9 +75,17 @@ def validate_config(config: dict[str, Any]) -> None:
     if categories != {"low", "medium", "high"}:
         raise ValueError("policy must route low, medium, and high risk")
 
-    for check in config.get("checks", []):
-        if not check.get("name") or not isinstance(check.get("command"), list):
-            raise ValueError("each check requires a name and command list")
+    checks = config.get("checks", [])
+    if not isinstance(checks, list):
+        raise ValueError("checks must be a list")
+    for check in checks:
+        if (
+            not isinstance(check, dict)
+            or not check.get("name")
+            or not isinstance(check.get("command"), list)
+            or not check["command"]
+        ):
+            raise ValueError("each check requires a name and non-empty command list")
 
 
 def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:
