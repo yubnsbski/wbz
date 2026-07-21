@@ -20,7 +20,7 @@
 | Permission escalation | fixed tool ceiling, required denies, human wait | CLI sandbox is not OS virtualization |
 | Capacity exhaustion | `waiting_capacity` with delayed retry | provider reset time may be unavailable |
 | Authentication loss | `waiting_human` and high-risk event | CLI error text may change |
-| Restart during execution | active-state recovery and persisted worktree | interruption can leave partial task changes |
+| Restart during execution | active-state recovery, interrupted-run closure, persisted worktree | interruption can leave partial task changes |
 | localhost cross-site control | Host, Origin, Fetch Metadata, JSON checks, CSP | trusted local processes can still call the API |
 | Silent external publication | no push/PR/merge/deploy runtime tools | human or another process can publish worktrees |
 

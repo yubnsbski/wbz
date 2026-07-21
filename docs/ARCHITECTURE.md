@@ -23,8 +23,9 @@ queued → planning → executing → verifying → reviewing → completed
           waiting_capacity · waiting_human · quarantined · failed · cancelled
 ```
 
-Interrupted active states recover to `queued` with an explicit audit event. Retry and
-capacity decisions remain outside the models.
+Interrupted active states recover to `queued` with an explicit audit event. Any
+associated `running` Run is atomically closed as `interrupted` first. Retry and capacity
+decisions remain outside the models.
 
 ## Sparse Agent Factory
 
