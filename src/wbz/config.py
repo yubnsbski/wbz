@@ -41,6 +41,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "timeout_seconds": 900,
         "claude_max_turns": 12,
     },
+    "outreach": {
+        "enabled": False,
+        "max_follow_ups": 2,
+        "follow_up_delays_days": [7, 21],
+        "daily_send_cap": 3,
+    },
     "checks": [],
 }
 
@@ -78,6 +84,22 @@ def validate_config(config: dict[str, Any]) -> None:
     for check in config.get("checks", []):
         if not check.get("name") or not isinstance(check.get("command"), list):
             raise ValueError("each check requires a name and command list")
+
+    outreach = config["outreach"]
+    if not isinstance(outreach["enabled"], bool):
+        raise ValueError("outreach.enabled must be true or false")
+    max_follow_ups = int(outreach["max_follow_ups"])
+    delays = [int(delay) for delay in outreach["follow_up_delays_days"]]
+    if max_follow_ups < 0:
+        raise ValueError("outreach.max_follow_ups cannot be negative")
+    if len(delays) != max_follow_ups:
+        raise ValueError(
+            "outreach.follow_up_delays_days must define one delay per follow-up"
+        )
+    if any(delay < 1 for delay in delays) or delays != sorted(set(delays)):
+        raise ValueError("outreach follow-up delays must be positive and strictly increasing")
+    if int(outreach["daily_send_cap"]) < 1:
+        raise ValueError("outreach.daily_send_cap must be at least 1")
 
 
 def load_config(path: str | Path | None = None) -> tuple[dict[str, Any], Path]:

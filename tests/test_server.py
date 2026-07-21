@@ -7,12 +7,31 @@ from urllib.request import Request, urlopen
 from wbz.config import DEFAULT_CONFIG
 from wbz.db import Database
 from wbz.orchestrator import Orchestrator
+from wbz.outreach import OutreachPolicy, OutreachScheduler
 from wbz.server import create_server
 from wbz.worktree import WorktreeManager
 
 
 def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
     database = Database(tmp_path / "state.db")
+    outreach = OutreachScheduler(
+        database,
+        OutreachPolicy(
+            enabled=True,
+            max_follow_ups=2,
+            follow_up_delays_days=(7, 21),
+            daily_send_cap=3,
+        ),
+    )
+    contact = outreach.register_contact(
+        email="reviewer@example.com",
+        display_name="Independent Reviewer",
+        initial_message_ref="gmail-message:initial",
+        initial_sent_at="2026-01-01T09:00:00Z",
+    )
+    claimed = outreach.claim_follow_up(
+        str(contact["id"]), "2026-01-08T09:00:00Z"
+    )
     orchestrator = Orchestrator(
         DEFAULT_CONFIG, database, WorktreeManager(tmp_path / "worktrees"), adapters={}
     )
@@ -24,6 +43,13 @@ def test_loopback_api_exposes_status_and_controls(tmp_path: Path) -> None:
         with urlopen(base + "/api/v1/health", timeout=5) as response:
             health = json.loads(response.read())
         assert health == {"status": "ok", "control_mode": "running"}
+
+        with urlopen(base + "/api/v1/status", timeout=5) as response:
+            status = json.loads(response.read())
+        assert status["outreach_contacts"][0]["id"] == contact["id"]
+        assert status["outreach_contacts"][0]["status"] == "attempting"
+        assert status["outreach_dispatches"][0]["id"] == claimed["dispatch"]["id"]
+        assert status["outreach_dispatches"][0]["status"] == "attempting"
 
         request = Request(
             base + "/api/v1/control",

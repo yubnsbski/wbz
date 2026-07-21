@@ -13,6 +13,7 @@ from .adapters import FakeAdapter, ModelAdapter, build_adapters
 from .db import Database
 from .factory import AgentFactory
 from .models import AgentSpec, CheckResult, ReviewDecision, ReviewResult, TaskState
+from .outreach_store import OutreachStore
 from .policy import inspect_changes, route_for_risk
 from .registry import built_in_spec, package_schema, validate_review
 from .worktree import WorktreeManager
@@ -30,6 +31,7 @@ class Orchestrator:
         self.database = database
         self.worktrees = worktrees
         self.adapters = adapters or build_adapters(config)
+        self.outreach_store = OutreachStore(database)
 
     def submit(self, statement: str, repository: str | Path) -> dict[str, Any]:
         repository_path = self.worktrees.repository_root(repository)
@@ -449,6 +451,8 @@ Return only the required structured review. Use pass, revise, or block.
 
     def dashboard_snapshot(self) -> dict[str, Any]:
         snapshot = self.database.dashboard_snapshot()
+        snapshot["outreach_contacts"] = self.outreach_store.list_contacts()
+        snapshot["outreach_dispatches"] = self.outreach_store.list_dispatches()
         for task in snapshot["tasks"]:
             path_value = task.get("worktree_path")
             task["rollback_available"] = bool(path_value and Path(path_value).exists())

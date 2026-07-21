@@ -35,6 +35,14 @@ models:
   timeout_seconds: 900
   claude_max_turns: 12
 
+outreach:
+  enabled: false
+  max_follow_ups: 2
+  follow_up_delays_days:
+    - 7
+    - 21
+  daily_send_cap: 3
+
 checks:
   - name: test
     command:

@@ -23,6 +23,8 @@
 | Restart during execution | active-state recovery and persisted worktree | interruption can leave partial task changes |
 | localhost cross-site control | Host, Origin, Fetch Metadata, JSON checks, CSP | trusted local processes can still call the API |
 | Silent external publication | no push/PR/merge/deploy runtime tools | human or another process can publish worktrees |
+| Duplicate or excessive outreach | disabled by default, atomic pre-send claim, persisted daily cap, two-message ceiling, reply and opt-out suppression | a separate sender could bypass WBZ entirely |
+| Unknown delivery result | failure/interruption moves the contact to `review_required`; no automatic retry | a human may still misclassify the external result |
 
 ## Explicit non-goals
 
