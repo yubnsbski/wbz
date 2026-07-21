@@ -12,7 +12,7 @@
 
 | Threat | v0.1 control | Residual risk |
 |---|---|---|
-| Model modifies unrelated files | isolated worktree, changed-path policy, rollback | allowed repository tests can still be dangerous |
+| Model modifies unrelated files | isolated worktree, Policy and AgentSpec path allowlists, rollback | allowed repository tests can still be dangerous |
 | Infinite repair loop | maximum attempts, repeated-failure signature, quarantine | a bounded attempt may still be expensive |
 | Agent proliferation | repeated-gap gate, deterministic evaluation requirement, daily limit | failure signatures may overgeneralize |
 | Self-approval | separate builder/reviewer runs, deterministic checks, trial promotion | models may share incorrect assumptions |

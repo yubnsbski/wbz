@@ -66,3 +66,62 @@ def test_policy_checks_both_sides_of_a_rename(tmp_path: Path) -> None:
     assert decision.risk == RiskLevel.HIGH
     assert decision.changed_files == ["CONSTITUTION.md", "renamed.md"]
     assert decision.forbidden_matches == ["CONSTITUTION.md"]
+
+
+def test_policy_routes_changes_outside_configured_allowed_paths_high(
+    tmp_path: Path,
+) -> None:
+    repo = repository(tmp_path)
+    policy = {**DEFAULT_CONFIG["policy"], "allowed_paths": ["src/**"]}
+    (repo / "notes.md").write_text("outside\n", encoding="utf-8")
+
+    decision = inspect_changes(repo, policy)
+
+    assert decision.risk == RiskLevel.HIGH
+    assert decision.outside_allowed_paths == ["notes.md"]
+    assert "changed path is outside the allowed boundary" in decision.reasons
+    assert route_for_risk(decision.risk, policy) == "human"
+
+
+def test_policy_accepts_change_inside_both_policy_and_agent_boundaries(
+    tmp_path: Path,
+) -> None:
+    repo = repository(tmp_path)
+    policy = {**DEFAULT_CONFIG["policy"], "allowed_paths": ["src/**"]}
+    source = repo / "src" / "parser"
+    source.mkdir(parents=True)
+    (source / "tokens.py").write_text("TOKEN = 1\n", encoding="utf-8")
+
+    decision = inspect_changes(
+        repo,
+        policy,
+        agent_allowed_paths=["src/parser/**"],
+    )
+
+    assert decision.risk == RiskLevel.LOW
+    assert decision.outside_allowed_paths == []
+
+
+def test_policy_routes_change_outside_agent_boundary_high(tmp_path: Path) -> None:
+    repo = repository(tmp_path)
+    (repo / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+
+    decision = inspect_changes(
+        repo,
+        DEFAULT_CONFIG["policy"],
+        agent_allowed_paths=["tests/**"],
+    )
+
+    assert decision.risk == RiskLevel.HIGH
+    assert decision.outside_allowed_paths == ["app.py"]
+
+
+def test_policy_checks_rename_source_against_allowed_paths(tmp_path: Path) -> None:
+    repo = repository(tmp_path)
+    git(repo, "mv", "app.py", "src.py")
+    policy = {**DEFAULT_CONFIG["policy"], "allowed_paths": ["src.py"]}
+
+    decision = inspect_changes(repo, policy)
+
+    assert decision.risk == RiskLevel.HIGH
+    assert decision.outside_allowed_paths == ["app.py"]

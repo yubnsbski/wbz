@@ -31,7 +31,16 @@ def _matches(path: str, pattern: str) -> bool:
     )
 
 
-def inspect_changes(worktree: str | Path, policy: dict[str, Any]) -> PolicyDecision:
+def _matches_any(path: str, patterns: list[str]) -> bool:
+    return any(_matches(path, pattern) for pattern in patterns)
+
+
+def inspect_changes(
+    worktree: str | Path,
+    policy: dict[str, Any],
+    *,
+    agent_allowed_paths: list[str] | None = None,
+) -> PolicyDecision:
     root = Path(worktree).resolve()
     status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     if status.returncode != 0:
@@ -71,11 +80,26 @@ def inspect_changes(worktree: str | Path, policy: dict[str, Any]) -> PolicyDecis
             if _matches(path, pattern)
         }
     )
+    policy_allowed_paths = [str(pattern) for pattern in policy.get("allowed_paths", [])]
+    agent_boundary = (
+        [str(pattern) for pattern in agent_allowed_paths]
+        if agent_allowed_paths is not None
+        else ["**"]
+    )
+    outside_allowed_paths = sorted(
+        path
+        for path in changed_files
+        if not _matches_any(path, policy_allowed_paths)
+        or not _matches_any(path, agent_boundary)
+    )
 
     reasons: list[str] = []
     if forbidden_matches:
-        risk = RiskLevel.HIGH
         reasons.append("forbidden path changed")
+    if outside_allowed_paths:
+        reasons.append("changed path is outside the allowed boundary")
+    if forbidden_matches or outside_allowed_paths:
+        risk = RiskLevel.HIGH
     elif (
         len(changed_files) > int(policy["max_changed_files_low"])
         or changed_lines > int(policy["max_changed_lines_low"])
@@ -95,6 +119,7 @@ def inspect_changes(worktree: str | Path, policy: dict[str, Any]) -> PolicyDecis
         changed_files=changed_files,
         changed_lines=changed_lines,
         forbidden_matches=forbidden_matches,
+        outside_allowed_paths=outside_allowed_paths,
     )
 
 

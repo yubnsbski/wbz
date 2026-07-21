@@ -9,6 +9,7 @@ from wbz.adapters import ModelAdapter
 from wbz.db import Database
 from wbz.models import AdapterResult, AgentSpec
 from wbz.orchestrator import Orchestrator
+from wbz.registry import built_in_spec
 from wbz.worktree import WorktreeManager
 
 
@@ -158,6 +159,48 @@ def test_auth_failure_requires_human_and_records_risk(tmp_path: Path) -> None:
     risks = database.list_risk_events()
     assert risks[0]["level"] == "high"
     assert risks[0]["code"] == "model.auth"
+
+
+def test_agent_path_boundary_routes_out_of_scope_change_to_human(
+    tmp_path: Path,
+) -> None:
+    target = create_target(tmp_path)
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    config["checks"] = [
+        {
+            "name": "deterministic",
+            "command": [sys.executable, "-c", "raise SystemExit(0)"],
+        }
+    ]
+    database = Database(tmp_path / "state.db")
+    orchestrator = Orchestrator(
+        config,
+        database,
+        WorktreeManager(tmp_path / "worktrees"),
+    )
+
+    def fake(worktree: Path, prompt: str, spec: Any) -> dict[str, Any]:
+        source = worktree / "test_calculator.py"
+        source.write_text(
+            source.read_text(encoding="utf-8") + "\n# changed outside assigned scope\n",
+            encoding="utf-8",
+        )
+        return {"summary": "changed test", "changed": True, "evidence": ["fixture"]}
+
+    orchestrator.use_fake_adapters(fake)
+    submitted = orchestrator.submit("Repair only calculator implementation", target)
+    spec = built_in_spec("repair", config["checks"])
+    spec.id = "repair_calculator_only"
+    spec.allowed_paths = ["calculator.py"]
+    database.ensure_agent_spec(spec.to_dict(), status="verified")
+    database.assign_task_agent_spec(submitted["task"]["id"], spec.id)
+
+    result = orchestrator.run_once()
+
+    assert result is not None and result["state"] == "waiting_human"
+    risks = database.list_risk_events()
+    assert risks[0]["code"] == "change.requires_human"
+    assert risks[0]["details"]["outside_allowed_paths"] == ["test_calculator.py"]
 
 
 def test_identical_check_failure_is_quarantined_on_second_attempt(tmp_path: Path) -> None:

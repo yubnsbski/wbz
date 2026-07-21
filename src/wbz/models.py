@@ -149,6 +149,7 @@ class PolicyDecision:
     changed_files: list[str]
     changed_lines: int
     forbidden_matches: list[str]
+    outside_allowed_paths: list[str]
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

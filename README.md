@@ -96,6 +96,7 @@ top-level goal and `wbz release` to return a quarantined task to the bounded que
 ## Safety boundaries
 
 - Each task runs in `.wbz-worktrees`, never in the source checkout.
+- Changed paths must satisfy both the repository Policy and assigned AgentSpec allowlists.
 - Model tools are constrained; Codex review is read-only.
 - Protected paths immediately route to human review.
 - Builder and reviewer receive separate contexts.
