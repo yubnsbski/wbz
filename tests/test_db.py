@@ -26,6 +26,9 @@ def test_interrupted_work_and_capabilities_recover_without_duplication(tmp_path:
     goal = database.create_goal("recover", str(tmp_path))
     task = database.create_task(goal["id"], "interrupted task", str(tmp_path))
     database.transition(task["id"], TaskState.PLANNING, "test")
+    completed_run_id = database.start_run(task["id"], 1, "planner", "fake")
+    database.finish_run(completed_run_id, "completed", {"summary": "done"})
+    run_id = database.start_run(task["id"], 1, "builder", "fake")
 
     spec = built_in_spec("builder", [])
     database.ensure_agent_spec(spec.to_dict())
@@ -37,7 +40,21 @@ def test_interrupted_work_and_capabilities_recover_without_duplication(tmp_path:
     assert database.find_capability("builder")["evidence"] == ["reused registration"]
     assert database.recover_interrupted_tasks() == [task["id"]]
     assert database.get_task(task["id"])["state"] == "queued"
-    assert any(
-        event["event_type"] == "task.recovered"
+    runs = {run["id"]: run for run in database.list_runs()}
+    run = runs[run_id]
+    assert run["id"] == run_id
+    assert run["status"] == "interrupted"
+    assert run["ended_at"] is not None
+    assert run["error_class"] == "interrupted"
+    assert run["output"] == {"reason": "process interrupted before run completed"}
+    recovered = next(
+        event
         for event in database.list_audit_events()
+        if event["event_type"] == "task.recovered"
     )
+    assert recovered["payload"]["interrupted_runs"] == [run_id]
+    assert runs[completed_run_id]["status"] == "completed"
+    assert runs[completed_run_id]["output"] == {"summary": "done"}
+
+    assert database.recover_interrupted_tasks() == []
+    assert {run["id"]: run for run in database.list_runs()}[run_id]["status"] == "interrupted"

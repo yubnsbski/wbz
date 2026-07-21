@@ -442,26 +442,58 @@ class Database:
             TaskState.REVIEWING.value,
         }
         placeholders = ",".join("?" for _ in interrupted)
+        interrupted_runs: dict[str, list[str]] = {}
         with self.transaction() as connection:
             rows = connection.execute(
-                f"SELECT id, state FROM tasks WHERE state IN ({placeholders})",
+                f"""SELECT id, state FROM tasks
+                    WHERE state IN ({placeholders})
+                    ORDER BY created_at, id""",
                 tuple(sorted(interrupted)),
             ).fetchall()
             now = utc_now()
+            task_ids = [str(row["id"]) for row in rows]
+            if task_ids:
+                task_placeholders = ",".join("?" for _ in task_ids)
+                run_rows = connection.execute(
+                    f"""SELECT id, task_id FROM runs
+                        WHERE status='running' AND task_id IN ({task_placeholders})""",
+                    tuple(task_ids),
+                ).fetchall()
+                for run in run_rows:
+                    interrupted_runs.setdefault(str(run["task_id"]), []).append(
+                        str(run["id"])
+                    )
+                for run_ids in interrupted_runs.values():
+                    run_ids.sort()
+                connection.execute(
+                    f"""UPDATE runs
+                        SET status='interrupted', ended_at=?, error_class='interrupted',
+                            output_json=?
+                        WHERE status='running' AND task_id IN ({task_placeholders})""",
+                    (
+                        now,
+                        json.dumps({"reason": "process interrupted before run completed"}),
+                        *task_ids,
+                    ),
+                )
             for row in rows:
+                payload = {
+                    "from": row["state"],
+                    "to": TaskState.QUEUED.value,
+                    "interrupted_runs": interrupted_runs.get(str(row["id"]), []),
+                }
                 connection.execute(
                     """UPDATE tasks
                        SET state='queued', last_error='interrupted process recovered', updated_at=?
                        WHERE id=?""",
                     (now, row["id"]),
                 )
-        for row in rows:
-            self.audit(
-                row["id"],
-                "task.recovered",
-                "control-plane",
-                {"from": row["state"], "to": TaskState.QUEUED.value},
-            )
+                connection.execute(
+                    """INSERT INTO audit_events(
+                           task_id, event_type, actor, payload_json, created_at
+                       ) VALUES(?, 'task.recovered', 'control-plane', ?, ?)""",
+                    (row["id"], json.dumps(payload), now),
+                )
         return [str(row["id"]) for row in rows]
 
     def next_runnable_task(self) -> dict[str, Any] | None:

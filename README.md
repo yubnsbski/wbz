@@ -38,6 +38,8 @@ Goal → isolated worktree → Builder → deterministic checks → Policy
 State is persisted in SQLite. A restart resumes from the recorded task state. Model
 capacity errors become `waiting_capacity`; unsafe or unverifiable changes become
 `waiting_human` or `quarantined`.
+Any in-flight Run left by an interrupted process is closed as `interrupted` before the
+task returns to the queue, so the audit timeline never reports orphan work as active.
 
 ## Requirements
 
