@@ -40,3 +40,40 @@ def test_checks_must_be_a_list(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="checks must be a list"):
         load_config(config_path)
+
+
+def test_unknown_policy_field_is_rejected_instead_of_weakening_boundary(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "wbz.yaml"
+    config_path.write_text(
+        "version: 1\npolicy:\n  allowed_path:\n    - src/**\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"policy\.allowed_path"):
+        load_config(config_path)
+
+
+def test_unknown_top_level_and_check_fields_are_rejected(tmp_path: Path) -> None:
+    top_level = tmp_path / "top-level.yaml"
+    top_level.write_text("version: 1\nruntim: {}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"unknown wbz\.yaml field.*runtim"):
+        load_config(top_level)
+
+    check_field = tmp_path / "check-field.yaml"
+    check_field.write_text(
+        "version: 1\nchecks:\n  - name: unit\n    command: [python, -m, pytest]\n"
+        "    shell: true\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"checks\[0\]\.shell"):
+        load_config(check_field)
+
+
+def test_nested_sections_must_remain_mappings(tmp_path: Path) -> None:
+    config_path = tmp_path / "wbz.yaml"
+    config_path.write_text("version: 1\npolicy: disabled\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="policy must be a mapping"):
+        load_config(config_path)
