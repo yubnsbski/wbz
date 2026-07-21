@@ -16,7 +16,7 @@
 | Infinite repair loop | maximum attempts, repeated-failure signature, quarantine | a bounded attempt may still be expensive |
 | Agent proliferation | repeated-gap gate, deterministic evaluation requirement, daily limit | failure signatures may overgeneralize |
 | Self-approval | separate builder/reviewer runs, deterministic checks, trial promotion | models may share incorrect assumptions |
-| Evaluation weakening | generated commands must equal repository policy | repository owner can configure weak checks |
+| Evaluation weakening | generated commands must equal repository policy; zero checks cannot auto-complete | repository owner can configure weak checks |
 | Permission escalation | fixed tool ceiling, required denies, human wait | CLI sandbox is not OS virtualization |
 | Capacity exhaustion | `waiting_capacity` with delayed retry | provider reset time may be unavailable |
 | Authentication loss | `waiting_human` and high-risk event | CLI error text may change |

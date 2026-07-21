@@ -98,6 +98,7 @@ top-level goal and `wbz release` to return a quarantined task to the bounded que
 - Each task runs in `.wbz-worktrees`, never in the source checkout.
 - Model tools are constrained; Codex review is read-only.
 - Protected paths immediately route to human review.
+- Automatic completion requires at least one configured deterministic check.
 - Builder and reviewer receive separate contexts.
 - Empty-time self-improvement is forbidden.
 - Retries and agent-spec creation are bounded by policy.

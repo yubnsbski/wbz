@@ -49,6 +49,7 @@ verified Capability records persist.
 
 - Models propose actions; the control plane owns state transitions.
 - Tests and policy outrank model confidence.
+- No task can auto-complete without at least one configured deterministic check.
 - Builder and reviewer have separate prompts and runs.
 - A generated spec cannot replace built-ins or weaken required stop conditions.
 - External GitHub mutations are outside the v0.1 runtime.

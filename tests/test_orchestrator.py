@@ -160,6 +160,43 @@ def test_auth_failure_requires_human_and_records_risk(tmp_path: Path) -> None:
     assert risks[0]["code"] == "model.auth"
 
 
+def test_missing_deterministic_checks_never_auto_completes(tmp_path: Path) -> None:
+    target = create_target(tmp_path)
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    database = Database(tmp_path / "state.db")
+    orchestrator = Orchestrator(
+        config,
+        database,
+        WorktreeManager(tmp_path / "worktrees"),
+    )
+
+    def fake(worktree: Path, prompt: str, spec: Any) -> dict[str, Any]:
+        source = worktree / "calculator.py"
+        source.write_text(
+            source.read_text(encoding="utf-8").replace("a - b", "a + b"),
+            encoding="utf-8",
+        )
+        return {"summary": "candidate patch", "changed": True, "evidence": ["diff"]}
+
+    orchestrator.use_fake_adapters(fake)
+    orchestrator.submit("Repair calculator without a configured evaluator", target)
+
+    result = orchestrator.run_once()
+
+    assert result is not None and result["state"] == "waiting_human"
+    assert result["risk"] == "high"
+    risks = database.list_risk_events()
+    assert risks[0]["code"] == "verification.missing"
+    assert risks[0]["details"]["policy"]["changed_files"] == ["calculator.py"]
+    events = database.list_audit_events()
+    assert any(
+        event["event_type"] == "verification.completed"
+        and event["payload"]["checks"] == []
+        for event in events
+    )
+    assert any(event["event_type"] == "policy.evaluated" for event in events)
+
+
 def test_identical_check_failure_is_quarantined_on_second_attempt(tmp_path: Path) -> None:
     target = create_target(tmp_path)
     config = copy.deepcopy(DEFAULT_CONFIG)
