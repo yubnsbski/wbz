@@ -73,6 +73,43 @@ def _run(
         return None, True, stdout + "\n" + stderr
 
 
+def _probe_output(
+    result: subprocess.CompletedProcess[str] | None,
+    timed_out: bool,
+    captured: str,
+) -> str:
+    if timed_out or result is None:
+        return captured.strip()
+    return (result.stdout or result.stderr).strip()
+
+
+def _probe_version(executable: str, name: str) -> tuple[bool, str]:
+    result, timed_out, captured = _run(
+        [*_command_prefix(executable), "--version"], Path.cwd(), 15
+    )
+    available = bool(result and result.returncode == 0)
+    detail = _probe_output(result, timed_out, captured)
+    if not available and not detail:
+        detail = f"{name} version probe failed"
+    return available, detail
+
+
+def _redacted_auth_method(value: Any) -> str:
+    if not isinstance(value, str):
+        return "logged in"
+    normalized = value.casefold()
+    known = {
+        "claude.ai": "claude.ai",
+        "console": "Console",
+        "api key": "API key",
+        "oauth": "OAuth",
+        "bedrock": "Bedrock",
+        "vertex": "Vertex AI",
+        "foundry": "Microsoft Foundry",
+    }
+    return known.get(normalized, "logged in")
+
+
 class ModelAdapter(ABC):
     name: str
 
@@ -101,14 +138,63 @@ class ClaudeAdapter(ModelAdapter):
 
     def probe(self) -> dict[str, Any]:
         if not self.executable:
-            return {"available": False, "authenticated": False, "detail": "claude CLI not found"}
-        result, timed_out, captured = _run(
-            [*_command_prefix(self.executable), "--version"], Path.cwd(), 15
+            return {
+                "available": False,
+                "authenticated": False,
+                "detail": "claude CLI not found",
+                "auth_detail": "not checked",
+            }
+        available, version_detail = _probe_version(self.executable, "claude")
+        if not available:
+            return {
+                "available": False,
+                "authenticated": False,
+                "detail": version_detail or "claude version probe failed",
+                "auth_detail": "not checked",
+            }
+
+        auth, auth_timed_out, auth_captured = _run(
+            [*_command_prefix(self.executable), "auth", "status", "--json"],
+            Path.cwd(),
+            15,
         )
+        authenticated: bool | None = None
+        auth_detail = "authentication status unavailable"
+        if auth and auth.returncode == 0:
+            try:
+                status = json.loads(auth.stdout)
+            except json.JSONDecodeError:
+                auth_detail = "authentication status was not valid JSON"
+            else:
+                if not isinstance(status, dict):
+                    auth_detail = "authentication status had an unexpected shape"
+                else:
+                    logged_in = status.get("loggedIn")
+                    authenticated = (
+                        logged_in if isinstance(logged_in, bool) else None
+                    )
+                    auth_detail = (
+                        _redacted_auth_method(status.get("authMethod"))
+                        if authenticated
+                        else "not logged in"
+                        if authenticated is False
+                        else "authentication status omitted loggedIn"
+                    )
+        elif auth:
+            authenticated = False
+            auth_output = _probe_output(auth, auth_timed_out, auth_captured)
+            auth_detail = (
+                "not logged in"
+                if "not logged in" in auth_output.casefold()
+                else "authentication status command failed"
+            )
+        elif auth_timed_out:
+            auth_detail = "authentication status probe timed out"
         return {
-            "available": bool(result and result.returncode == 0),
-            "authenticated": None,
-            "detail": captured if timed_out else ((result.stdout or result.stderr).strip() if result else captured),
+            "available": True,
+            "authenticated": authenticated,
+            "detail": version_detail,
+            "auth_detail": auth_detail,
         }
 
     @staticmethod
@@ -195,14 +281,53 @@ class CodexAdapter(ModelAdapter):
 
     def probe(self) -> dict[str, Any]:
         if not self.executable:
-            return {"available": False, "authenticated": False, "detail": "codex CLI not found"}
-        result, timed_out, captured = _run(
-            [*_command_prefix(self.executable), "--version"], Path.cwd(), 15
+            return {
+                "available": False,
+                "authenticated": False,
+                "detail": "codex CLI not found",
+                "auth_detail": "not checked",
+            }
+        available, version_detail = _probe_version(self.executable, "codex")
+        if not available:
+            return {
+                "available": False,
+                "authenticated": False,
+                "detail": version_detail or "codex version probe failed",
+                "auth_detail": "not checked",
+            }
+
+        auth, auth_timed_out, auth_captured = _run(
+            [*_command_prefix(self.executable), "login", "status"], Path.cwd(), 15
         )
+        auth_output = _probe_output(auth, auth_timed_out, auth_captured)
+        authenticated = bool(
+            auth
+            and auth.returncode == 0
+            and auth_output.casefold().startswith("logged in")
+        )
+        if authenticated:
+            normalized = auth_output.casefold()
+            if "chatgpt" in normalized:
+                auth_detail = "ChatGPT"
+            elif "api key" in normalized:
+                auth_detail = "API key"
+            elif "agent identity" in normalized:
+                auth_detail = "agent identity"
+            else:
+                auth_detail = "logged in"
+        elif auth_timed_out:
+            auth_detail = "authentication status probe timed out"
+        else:
+            auth_detail = (
+                "not logged in"
+                if "not logged in" in auth_output.casefold()
+                else "authentication status command failed"
+            )
         return {
-            "available": bool(result and result.returncode == 0),
-            "authenticated": None,
-            "detail": captured if timed_out else ((result.stdout or result.stderr).strip() if result else captured),
+            "available": True,
+            "authenticated": authenticated,
+            "detail": version_detail,
+            "auth_detail": auth_detail,
         }
 
     def invoke(
